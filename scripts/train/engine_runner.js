@@ -153,16 +153,36 @@ function main() {
     for (let trial = 0; trial < trials; trial++) {
       // 每轮抽一个学生，然后随机挑 1~4 个目标知识点做诊断
       const theta = sampleTheta(graph, order, rnd, {
-        base: 0.9, propWeight: 0.55, orphanBase: 0.35, thetaSd: cfg.thetaSd || 0.9,
+        base: cfg.base === undefined ? 0.9 : cfg.base,
+        // propWeight：先修能力对本点的传导强度。1 表示"前置会了这点必会"，
+        // 0 表示各点独立——用来检验指标变化是否只是模型假设造成的伪影。
+        propWeight: cfg.propWeight === undefined ? 0.55 : cfg.propWeight,
+        orphanBase: cfg.orphanBase === undefined ? 0.35 : cfg.orphanBase,
+        thetaSd: cfg.thetaSd === undefined ? 0.9 : cfg.thetaSd,
       });
       const knows = (id) => (theta.get(id) === undefined ? true : theta.get(id) >= cut);
+
+      // --scope "cnm_h001-cnm_h015" / "a,b,c"：只在指定范围内取目标。
+      // 全库随机下，改动的章节几乎抽不到，根因分母每会话才 ~2 个，噪声会盖过信号。
+      let poolAll = ids;
+      if (cfg.scope) {
+        const pick = new Set();
+        for (const part of String(cfg.scope).split(',')) {
+          const m = part.trim().match(/^(.+)-(.+)$/);
+          if (m && graph.byId[m[1]] && graph.byId[m[2]]) {
+            const i1 = ids.indexOf(m[1]), i2 = ids.indexOf(m[2]);
+            if (i1 >= 0 && i2 >= 0) for (let i = Math.min(i1, i2); i <= Math.max(i1, i2); i++) pick.add(ids[i]);
+          } else if (graph.byId[part.trim()]) pick.add(part.trim());
+        }
+        if (pick.size) poolAll = ids.filter((id) => pick.has(id));
+      }
 
       const nTargets = 1 + Math.floor(rnd() * 4);
       const targets = [];
       // 目标偏向叶子节点：真实用户从"当前在学的册/章"进入诊断，而不是随机挑根节点。
       // 只有从叶子出发回溯才真正发生，这才是产品实际会走到的路径。
-      const leaves = ids.filter((id) => !(graph.dependents[id] || []).length);
-      const pool = leaves.length >= 8 ? leaves : ids;
+      const leaves = poolAll.filter((id) => !(graph.dependents[id] || []).length);
+      const pool = leaves.length >= 8 ? leaves : poolAll;
       for (let i = 0; i < nTargets; i++) targets.push(pool[Math.floor(rnd() * pool.length)]);
 
       let session = E.createSession(graph, targets, { seed: Math.floor(rnd() * 1e9), confirm: cfg.confirm });
@@ -231,7 +251,7 @@ function main() {
       .filter((id) => !everAsked.has(id))
       .map((id) => ({ id, name: graph.byId[id].name }));
 
-    console.log(JSON.stringify({
+    const report = JSON.stringify({
       config: cfg,
       metrics: {
         topics: ids.length,
@@ -248,7 +268,14 @@ function main() {
       },
       worst_topics: worst.slice(0, 40),
       blind_topics: blind.slice(0, 200),
-    }));
+    }, null, cfg.out ? 1 : 0);
+    // --out 让脚本自己写 UTF-8 文件：PowerShell 的 > 重定向会写成 UTF-16，下游读不了
+    if (cfg.out) {
+      require('fs').writeFileSync(cfg.out, report, 'utf8');
+      console.log('written: ' + cfg.out);
+    } else {
+      console.log(report);
+    }
   }
 }
 
