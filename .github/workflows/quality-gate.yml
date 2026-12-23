@@ -1,0 +1,47 @@
+name: quality-gate
+
+# 每次改动数据 / 引擎 / 题库都跑一遍质量门禁。
+# 这是"持续训练"的守门人：先修边、难度标注、题目的任何修改都要过四道校验，
+# 且模拟诊断指标不得比 data/train_baseline.json 明显退化。
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: 结构与课标校验
+        run: python scripts/validate.py
+
+      - name: 诊断引擎测试
+        run: node tests/test_engine.js
+
+      - name: 题库答案自动核验
+        run: python scripts/verify_questions.py
+
+      - name: 模拟诊断指标（回归门禁）
+        run: python scripts/train/gate.py --trials 200
+
+      - name: 上传指标产物
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: train-metrics
+          path: |
+            data/train_metrics.json
+            data/verification_report.json
+          if-no-files-found: ignore
