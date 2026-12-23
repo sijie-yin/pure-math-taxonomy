@@ -165,7 +165,9 @@ def main() -> int:
             print("      " + json.dumps(row, ensure_ascii=False)[:150])
         if len(v) > 8:
             print("      ... 另有 %d 条" % (len(v) - 8))
-    print("\n说明：本脚本只提出候选问题，不修改数据。核实后用 scripts/*_build.py 或 *_edges.py 重生成，再跑 gate.py 验证指标未退化。")
+    print("\n说明：本脚本只提出候选问题，不修改数据。核实后用 scripts/train/add_edges.py 打补丁（会拦传递冗余边），再跑 gate.py 验证指标未退化。")
+    print("注意 E 项不等于缺陷：实测给必修一第一章单链补 11 条并列前置后 root_hit 反而 −0.087，")
+    print("     因为 9/11 是已间接可达的冗余边，且多先修会稀释能力传导。详见 docs/continuous-training.md。")
 
     if args.json:
         with open(args.json, "w", encoding="utf-8") as f:

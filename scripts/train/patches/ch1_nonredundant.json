@@ -1,0 +1,9 @@
+﻿{
+  "add": [
+    {"topicId":"cnm_h004","prerequisiteId":"cnm_094","strength":"hard",
+     "reason":"描述法 {x | 条件} 里的条件多是不等式，要先会看不等式的解才能读懂代表元素范围。"},
+    {"topicId":"cnm_h002","prerequisiteId":"cnm_078","strength":"soft",
+     "reason":"举属于、不属于的例子多用实数与数集，需要知道实数是怎样分类的。"}
+  ],
+  "remove": []
+}

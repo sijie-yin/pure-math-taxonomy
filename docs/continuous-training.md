@@ -111,15 +111,16 @@ python scripts/train/audit.py --json findings.json --subject math
 - **576 个** 八年级以上知识点只有 1 条先修（疑漏并列前置）→ 第一批改进队列
 - **33 条** 课标条目没有任何知识点引用 → 覆盖缺口
 
-## 4. 一轮迭代怎么做
+## 4. 一轮迭代怎么做（含一次真实的失败记录）
 
 ```bash
 # a) 找问题
 python scripts/train/audit.py --json data/findings.json
 
-# b) 核实并修改（先修边在各学科的 *_edges.py / hs_*_edges.py 里；题目在 questions.json）
-#    例：给 cnm_116 直角三角形两锐角互余 补上「直角三角形性质」之外的并列前置
-python scripts/hs_book1_edges.py          # 重生成该学科数据
+# b) 核实并修改。注意 hs_build.py 等脚本是一次性的（"已经有 cnm_h001，不能重复编译"），
+#    后续修订走补丁工具：去重、拦跨学科边、跑环路检测，并默认拦下传递冗余边。
+python scripts/train/add_edges.py --file scripts/train/patches/ch1_sets_logic.json --dry-run
+python scripts/train/add_edges.py --file scripts/train/patches/ch1_sets_logic.json
 
 # c) 看是否真的变好
 python scripts/train/gate.py --trials 300
@@ -127,6 +128,48 @@ python scripts/train/gate.py --trials 300
 # d) 变好了就固化基线，提 PR；退化了就回滚这次改动
 python scripts/train/gate.py --update-baseline
 ```
+
+### 已验证的结论：单链不是缺陷，随手加边会变差
+
+`E_高年级单先修` 那 576 条看着像"漏了并列前置"。**实测证明这个直觉是错的。**
+
+以必修一第一章（集合与常用逻辑用语 `cnm_h001`–`cnm_h015`）做对照实验：
+同种子、`--scope` 限定到被改章节、5 个种子取均值。
+
+| 改动 | recall | root_hit | precision |
+|---|---|---|---|
+| 基线（单链） | 0.772 | 0.846 | 0.518 |
+| +11 条并列前置边 | −0.051 | **−0.087** | −0.063 |
+| 只留 2 条非冗余边 | −0.060 | **−0.079** | −0.072 |
+| 那 2 条改成 soft | −0.060 | −0.079 | −0.072 |
+
+三个机制解释了为什么：
+
+1. **祖先推断使直连边成为纯噪声。** `engine.js` 中某点连续答对会把 `ancestorSet()`
+   全标为掌握，所以指向"已间接可达祖先"的边不增加任何诊断信息——提议的 11 条里有
+   **9 条属于这种传递冗余**，`add_edges.py` 现在默认拦下并在 dry-run 里点名。
+2. **多先修稀释能力传导。** 学习者模型的 `theta_i` 是先修 theta 的均值；把"一个强先修"
+   换成"强先修 + 一个弱初中点"，均值被拉低，真值判定随之偏移。把 `propWeight` 设为 0
+   （各点独立）后损失基本消失（root_hit 仅 −0.034），说明退化主要来自这一项。
+3. **hard 边抢占回溯栈。** `buildGraph` 按 `(strength==='hard'?0:1)*1e6 + index` 排序，
+   薄弱时 hard 先修先进栈，新增一条通向初中点的边会把回溯引向本批目标之外。
+   但改 soft 并没有救回来——说明主因还是 1 和 2。
+
+另外确认：高中 271 个知识点的祖先集里，**没有一个**缺少初中连接，跨学段断层为 0；
+图比我以为的更完整。
+
+**所以不要把 `E_高年级单先修` 当成待加边的清单。** 它只有在配合内容判断、
+且新先修确实不在现有祖先集内时才成立。更值得查的信号是：某个点只有一个先修，
+而那个先修自身题库很薄——那才是回溯会真正断掉的地方。
+
+### 方法上的教训（已固化进工具）
+
+- 全库随机目标信噪比极低：每会话才约 2 个根因，root_hit 在不同种子间能从 0.71 跳到 0.90。
+  **必须用 `--scope` 限定被改动的章节**，否则什么都测不出来。
+- `add_edges.py` 的 `.bak` 会在第二次打补丁时被**已打补丁的数据**覆盖，导致 A/B 两边完全相同
+  （我就踩了一次，得到"改动零影响"的假结果）。做 A/B 前先另存真正的基线副本。
+- PowerShell 的 `>` 写出 UTF-16，Python 读不了；runner 提供 `--out` 自行写 UTF-8。
+- `hs_build.py` 不可重跑，因此"改脚本再重生成"这条路对已有数据无效，只能直接改 JSON。
 
 ## 5. 下一步：接真实学生数据
 

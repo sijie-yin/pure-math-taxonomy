@@ -1,0 +1,72 @@
+{
+  "_note": "第一批：人教A版必修一 第一章 集合与常用逻辑用语（cnm_h001–cnm_h015）。原图是一条单链，每个点只有 1 条先修，诊断时一处断裂就把整段上游都判薄弱。这里补的是教材上真实并列的前置概念，以及初中已建立、高中直接沿用的概念。",
+  "add": [
+    {
+      "topicId": "cnm_h001",
+      "prerequisiteId": "cnm_003",
+      "strength": "soft",
+      "reason": "判断一组对象能否成集合，常以数集为例（如「所有有理数」），需要先掌握有理数的分类。"
+    },
+    {
+      "topicId": "cnm_h002",
+      "prerequisiteId": "cnm_078",
+      "strength": "soft",
+      "reason": "举属于、不属于的例子多用实数与数集，需要知道实数是怎样分类的。"
+    },
+    {
+      "topicId": "cnm_h004",
+      "prerequisiteId": "cnm_094",
+      "strength": "hard",
+      "reason": "描述法 {x | 条件} 里的条件多是不等式，要先会看不等式的解才能读懂代表元素范围。"
+    },
+    {
+      "topicId": "cnm_h006",
+      "prerequisiteId": "cnm_h002",
+      "strength": "hard",
+      "reason": "子集的定义是「A 中每一个元素都属于 B」，逐元素验证用的就是属于关系。"
+    },
+    {
+      "topicId": "cnm_h008",
+      "prerequisiteId": "cnm_h002",
+      "strength": "hard",
+      "reason": "交集 A∩B 由「同时属于 A 和 B」的元素组成，判断公共元素要用属于关系。"
+    },
+    {
+      "topicId": "cnm_h009",
+      "prerequisiteId": "cnm_h002",
+      "strength": "hard",
+      "reason": "并集 A∪B 由「属于 A 或属于 B」的元素组成，同样落在属于关系的判断上。"
+    },
+    {
+      "topicId": "cnm_h010",
+      "prerequisiteId": "cnm_h002",
+      "strength": "hard",
+      "reason": "补集是全集里「不属于该集合」的元素，用的是不属于关系。"
+    },
+    {
+      "topicId": "cnm_h011",
+      "prerequisiteId": "cnm_h008",
+      "strength": "hard",
+      "reason": "混合运算按括号顺序拆成一步步的单种运算，交集是最先要用到的一步。"
+    },
+    {
+      "topicId": "cnm_h011",
+      "prerequisiteId": "cnm_h009",
+      "strength": "hard",
+      "reason": "混合运算按括号顺序拆成一步步的单种运算，并集是其中一步。"
+    },
+    {
+      "topicId": "cnm_h014",
+      "prerequisiteId": "cnm_071",
+      "strength": "hard",
+      "reason": "全称命题与存在命题都是命题，要先知道命题有条件和结论、能分真假。"
+    },
+    {
+      "topicId": "cnm_h015",
+      "prerequisiteId": "cnm_071",
+      "strength": "hard",
+      "reason": "写一个命题的否定，要先分清被否定的对象是不是命题、它的条件与结论各是什么。"
+    }
+  ],
+  "remove": []
+}
