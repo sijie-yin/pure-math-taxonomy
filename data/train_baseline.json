@@ -1,15 +1,91 @@
 {
  "metrics": {
-  "topics": 2321,
-  "sessions": 200,
-  "avg_questions": 7.125,
-  "recall_weak": 0.7142857142857143,
-  "precision_weak": 0.5405405405405406,
-  "avg_questions_per_target": 2.85,
-  "root_hit_rate": 0.95,
-  "untested_topic_share": 0.8832399827660491,
-  "orphan_rate": 0.004308487720809996
+  "orphan_rate": 0.004308487720809996,
+  "avg_questions_per_target": 2.9373333333333336,
+  "root_hits": 15.666666666666666,
+  "recall_weak": 0.7837124116193883,
+  "topics": 2321.0,
+  "untested_topic_share": 0.8825219014792475,
+  "root_total": 18.0,
+  "avg_questions": 7.343333333333334,
+  "root_hit_rate": 0.865686274509804,
+  "sessions": 200.0,
+  "advanced_share": 0.002494324929719328,
+  "precision_weak": 0.49407125114116474
  },
  "trials": 200,
- "seed": 7
+ "seeds": [
+  7,
+  21,
+  99
+ ],
+ "per_seed": [
+  {
+   "seed": 7,
+   "metrics": {
+    "topics": 2321,
+    "sessions": 200,
+    "avg_questions": 7.125,
+    "recall_weak": 0.7142857142857143,
+    "precision_weak": 0.5405405405405406,
+    "avg_questions_per_target": 2.85,
+    "root_hit_rate": 0.95,
+    "root_total": 20,
+    "root_hits": 19,
+    "untested_topic_share": 0.8832399827660491,
+    "advanced_share": 0.002105263157894737,
+    "served_difficulties": {
+     "standard": 684,
+     "basic": 738,
+     "advanced": 3
+    },
+    "orphan_rate": 0.004308487720809996
+   }
+  },
+  {
+   "seed": 21,
+   "metrics": {
+    "topics": 2321,
+    "sessions": 200,
+    "avg_questions": 7.78,
+    "recall_weak": 0.7906976744186046,
+    "precision_weak": 0.5074626865671642,
+    "avg_questions_per_target": 3.112,
+    "root_hit_rate": 1,
+    "root_total": 17,
+    "root_hits": 17,
+    "untested_topic_share": 0.8785006462731582,
+    "advanced_share": 0.002570694087403599,
+    "served_difficulties": {
+     "standard": 760,
+     "basic": 792,
+     "advanced": 4
+    },
+    "orphan_rate": 0.004308487720809996
+   }
+  },
+  {
+   "seed": 99,
+   "metrics": {
+    "topics": 2321,
+    "sessions": 200,
+    "avg_questions": 7.125,
+    "recall_weak": 0.8461538461538461,
+    "precision_weak": 0.4342105263157895,
+    "avg_questions_per_target": 2.85,
+    "root_hit_rate": 0.6470588235294118,
+    "root_total": 17,
+    "root_hits": 11,
+    "untested_topic_share": 0.8858250753985352,
+    "advanced_share": 0.002807017543859649,
+    "served_difficulties": {
+     "standard": 669,
+     "basic": 752,
+     "advanced": 4
+    },
+    "orphan_rate": 0.004308487720809996
+   }
+  }
+ ],
+ "note": "旧行为（advanced 仍可能进诊断）在 seeds 7,21,99 上的多 seed 均值，作为回归比较起点"
 }

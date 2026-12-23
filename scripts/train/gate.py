@@ -51,6 +51,7 @@ def main() -> int:
     ap.add_argument("--quick", action="store_true")
     ap.add_argument("--update-baseline", action="store_true")
     ap.add_argument("--trials", type=int, default=200)
+    ap.add_argument("--seeds", default="7,21,99", help="逗号分隔的随机种子；门禁比较的是它们的均值")
     args = ap.parse_args()
 
     results = []
@@ -88,14 +89,32 @@ def main() -> int:
                     print("        " + line.strip())
 
     # 4) simulation regression
-    sim = run([sys.executable, "scripts/train/simulate.py", "--trials", str(args.trials),
-               "--seed", "7", "--out", os.path.join(ROOT, "data", "train_metrics.json")])
-    metrics = {}
-    for line in (sim.stdout or "").splitlines():
-        if line.startswith("JSON:"):
-            metrics = json.loads(line[5:])
+    # 单种子 200 trials 的 root_hit 分母只有 ~20 个根因，种子间波动可达 ±0.15（曾见 0.647 与 1.000）；
+    # 用它做回归门禁既会误报也会漏报。这里对多个种子取均值，并保留逐种子明细。
+    seeds = [int(s) for s in str(args.seeds).split(",") if s.strip()]
+    per_seed = []
+    metrics = None
+    sim_err = ""
+    for sd in seeds:
+        sim = run([sys.executable, "scripts/train/simulate.py", "--trials", str(args.trials),
+                   "--seed", str(sd), "--out", os.path.join(ROOT, "data", "train_metrics.json")])
+        one = {}
+        for line in (sim.stdout or "").splitlines():
+            if line.startswith("JSON:"):
+                one = json.loads(line[5:])
+        if not one:
+            sim_err = (sim.stderr or "")[-400:]
+            break
+        per_seed.append({"seed": sd, "metrics": one})
+    if per_seed:
+        keys = set().union(*[set(x["metrics"]) for x in per_seed])
+        metrics = {}
+        for k in keys:
+            vals = [x["metrics"].get(k) for x in per_seed if isinstance(x["metrics"].get(k), (int, float))]
+            if vals:
+                metrics[k] = sum(vals) / len(vals)
     if not metrics:
-        results.append(step("simulate.py（模拟指标）", False, (sim.stderr or "")[-400:]))
+        results.append(step("simulate.py（模拟指标）", False, sim_err))
     else:
         base = json.load(open(BASELINE, encoding="utf-8")) if os.path.exists(BASELINE) else None
         if not base:
@@ -115,9 +134,13 @@ def main() -> int:
             print("        recall=%.3f precision=%.3f avg_q=%.2f root_hit=%.3f" % (
                 metrics.get("recall_weak", 0), metrics.get("precision_weak", 0),
                 metrics.get("avg_questions", 0), metrics.get("root_hit_rate", 0)))
+            if len(per_seed) > 1:
+                print("        多 seeds %d 个取均值：root_hit 逐种子 %s" % (
+                    len(per_seed), ", ".join("%.3f" % x["metrics"]["root_hit_rate"] for x in per_seed)))
 
     if args.update_baseline and all(results):
-        json.dump({"metrics": metrics, "trials": args.trials, "seed": 7},
+        json.dump({"metrics": metrics, "trials": args.trials, "seeds": seeds,
+                   "per_seed": per_seed},
                   open(BASELINE, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
         print("\n基线已更新 -> data/train_baseline.json")
 
