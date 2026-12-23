@@ -441,7 +441,7 @@
         ' ', h('button', { onclick: function () { lsDel(sessionKey()); renderStart(); } }, '放弃存档')));
     }
     if (errMsg) page.append(h('p', { class: 'err', text: errMsg }));
-    page.append(childBar('start'));
+    var bar0 = childBar('start'); if (bar0) page.append(bar0);
 
     const st = getSettings();
     const limitInput = h('input', { type: 'number', min: LIMIT_MIN, max: LIMIT_MAX, step: 1, value: String(st.limit), id: 'limit-input', 'aria-label': '题量上限' });
@@ -775,7 +775,7 @@
       h('button', { class: 'small', onclick: function () { if (confirm('确定放弃当前诊断并回到开始页吗？')) restart(); } }, '重新开始')));
     const page = h('div');
     if (demo) page.append(demoBanner());
-    page.append(childBar('question'));
+    var barQ = childBar('question'); if (barQ) page.append(barQ);
     page.append(card);
     show(page);
     const inp = document.getElementById('ans');
@@ -958,7 +958,7 @@
     const page = h('div');
     if (demo) page.append(demoBanner());
     saveToChild(sum);
-    page.append(childBar('result'));
+    var barR = childBar('result'); if (barR) page.append(barR);
 
     const targetsMastered = session.targets.every(function (id) { return E.statusOf(session, id) === 'mastered'; });
     const chapters = screen ? E.chapterSummary(D.graph, session) : null;
@@ -986,7 +986,7 @@
         stat('shaky', sum.shaky.length, '不稳'),
         stat('ok', sum.mastered.length, '已掌握'),
         stat('unk', sum.untested.length, '未测')),
-      sum.unconfirmed.length ? h('p', { class: 'notice' }, '「' + sum.unconfirmed.map(nameOf).join('」「') + '」答错过但还没完成确认就到了题量上限，没来得及复测，暂按薄弱处理。') : null,
+      sum.unconfirmed.length ? h('p', { class: 'notice' }, '「' + sum.unconfirmed.map(nameOf).join('」「') + '」答错过但没来得及复测（题量用完，或该知识点的诊断题已用完），暂按薄弱处理。') : null,
       sum.limitReached ? h('p', { class: 'notice' }, '已达到题量上限（' + sum.limit + '），剩余没测到的知识点标为「未测」。薄弱根因的先修里若有未测点，真正的根因可能更靠前。',
         session.limit >= 60 ? null : h('button', { class: 'no-print', style: 'margin-left:8px', onclick: function () { rebuild(session.answers, Math.min(session.limit + more, 60)); } }, '再多答 ' + Math.min(more, 60 - session.limit) + ' 题')) : null,
       h('p', { class: 'muted small' }, '自动判题只是近似的，答题记录里可以更正任何一题。生成时间：' + new Date().toLocaleString('zh-CN')),
@@ -1056,9 +1056,64 @@
       sum.untested.map(function (id) { return topicItem(id, statusTags(id, rootSet, targetSet)); })));
 
     page.append(standardsCard(sum));
+    const ext = extendedCard(sum);
+    if (ext) page.append(ext);
     page.append(logCard());
     show(page);
     mountPathGraph(sum);
+  }
+
+  /**
+   * 拓展练习（advanced 题）：不进诊断、不计入掌握判定，只作为「学有余力」时的加餐。
+   * 只列本次会话中判定为掌握（mastered）的知识点及它们各自的 advanced 题；
+   * 点开可见题干、选项、配图与参考答案，纯浏览，不产生任何诊断记录、不影响掌握判定。
+   */
+  function extendedCard(sum) {
+    if (typeof E.extendedQuestions !== 'function') return null;
+    const involved = [];
+    const seen = new Set();
+    const addId = function (id) {
+      if (seen.has(id) || !D.graph.byId[id]) return;
+      // 只列诊断中直接/推断判定为掌握的点：它们才是「学有余力」的对象
+      if (E.statusOf(session, id) !== 'mastered') return;
+      seen.add(id); involved.push(id);
+    };
+    session.targets.forEach(addId);
+    sum.mastered.forEach(addId);
+    const topics = [];
+    involved.forEach(function (id) {
+      const qs = E.extendedQuestions(D.graph, id);
+      if (qs.length) topics.push({ id: id, qs: qs });
+    });
+    if (!topics.length) return null;
+    const totalQ = topics.reduce(function (n, x) { return n + x.qs.length; }, 0);
+    const head = h('b', null, '学有余力？拓展练习（' + topics.length + ' 个知识点，' + totalQ + ' 道提高题）');
+    const intro = h('p', { class: 'muted small' }, '这些是「提高」难度的题，只用于学有余力时的加餐，不参与诊断，答对答错都不影响上面对掌握情况的判定。');
+
+    function qNode(q) {
+      const item = h('div', { class: 'ext-q' }, h('div', { class: 'q-text', text: q.prompt }));
+      const fig = figureEl(q.figure);
+      if (fig) item.append(fig);
+      if (q.type === 'choice' && q.choices) {
+        const opts = h('ol', { class: 'ext-opts' });
+        q.choices.forEach(function (c) { opts.append(h('li', { text: c.key + '. ' + c.text })); });
+        item.append(opts);
+      }
+      item.append(h('details', { class: 'ext-ans' }, h('summary', { text: '查看参考答案' }), feedbackBlock(q)));
+      return item;
+    }
+
+    const blocks = topics.map(function (t) {
+      const name = D.graph.byId[t.id].name;
+      const chap = D.graph.byId[t.id].chapter;
+      const sumLn = h('summary', null, h('span', { text: name }), ' ',
+        h('span', { class: 'muted small', text: chap + ' · ' + t.qs.length + ' 道' }));
+      const inner = h('details', { class: 'topic' }, sumLn);
+      t.qs.forEach(function (q) { inner.append(qNode(q)); });
+      return inner;
+    });
+
+    return h('details', { class: 'card', id: 'extended' }, h('summary', null, head), intro, blocks);
   }
 
   function nameList(ids) { return ids.map(nameOf).join('、'); }

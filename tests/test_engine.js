@@ -335,19 +335,24 @@ test('confirm 非法值回退到默认 3；可选 2/3/4/5', () => {
 });
 
 test('effectiveConfirm：题库不足时如实报告被压低的题数', () => {
-  // G2 每个点 4 题，选 5 时：4 题 < 5，实际按 4 判
+  // G2 每个点 4 题，其中 1 道 advanced 不参与诊断 → 诊断可用题只有 3 道
+  assert.strictEqual(E.diagnosticCount(G2, 'T'), 3, '诊断可用题数 = 非 advanced 题数');
+  assert.strictEqual(E.extendedQuestions(G2, 'T').length, 1, 'advanced 归入拓展练习');
+  // 选 5：3 题 < 5，实际按 3 判
   const ec5 = E.effectiveConfirm(G2, ['T', 'P1'], 5);
   assert.strictEqual(ec5.requested, 5);
-  assert.strictEqual(ec5.effective, 4);
+  assert.strictEqual(ec5.effective, 3);
   assert.strictEqual(ec5.cappedCount, 2);
   assert.strictEqual(ec5.total, 2);
-  // 选 4 不存在压低问题
+  // 选 4 同样被压到 3
   const ec4 = E.effectiveConfirm(G2, ['T', 'P1'], 4);
   assert.strictEqual(ec4.requested, 4);
-  assert.strictEqual(ec4.effective, 4);
-  assert.strictEqual(ec4.cappedCount, 0);
-  // 选 3 也不压低
+  assert.strictEqual(ec4.effective, 3);
+  assert.strictEqual(ec4.cappedCount, 2);
+  // 选 3 不被压低
   const ec3 = E.effectiveConfirm(G2, ['T'], 3);
+  assert.strictEqual(ec3.requested, 3);
+  assert.strictEqual(ec3.effective, 3);
   assert.strictEqual(ec3.cappedCount, 0);
   // 选 2 不压低
   assert.strictEqual(E.effectiveConfirm(G2, ['T'], 2).cappedCount, 0);
@@ -426,11 +431,16 @@ test('第二题优先 basic；第一题已是 basic 时取同难度，没有就�
     const s1 = E.applyAnswer(G3, E.createSession(G3, ['M'], { seed: i }), 'M', 'wrong');
     assert.strictEqual(E.nextItem(G3, s1).question.difficulty, 'standard');
   }
-  // 第一题是 standard 且存在更容易的非 basic 题不可能（只有 3 档）；提高题只在没有其它选择时才出
+  // 提高题（advanced）不进诊断：即使某点只剩 advanced，也不回退去出它。
+  // 旧断言是「没有其它选择时才出 advanced」——那等于让拔高题参与判定「是否掌握」，
+  // 现在 advanced 只做拓展练习（见 extendedQuestions），诊断池为空就停在该点。
   const qs4 = [mq('M', 1, 'a'), mq('M', 2, 'a')];
   const G4 = E.buildGraph(topics3, [], qs4);
+  assert.strictEqual(E.diagnosticCount(G4, 'M'), 0, '全是 advanced 时诊断可用题为 0');
+  assert.strictEqual(E.pickQuestion(G4, E.createSession(G4, ['M'], { seed: 1 }), 'M', 1), null);
   const s4 = E.applyAnswer(G4, E.createSession(G4, ['M'], { seed: 1 }), 'M', 'wrong');
-  assert.strictEqual(E.nextItem(G4, s4).question.difficulty, 'advanced');
+  assert.strictEqual(E.nextItem(G4, s4), null, '诊断不再退回去出 advanced');
+  assert.strictEqual(E.extendedQuestions(G4, 'M').length, 2, '两道 advanced 仍可作为拓展练习');
 });
 
 test('种子固定时选题确定；不同种子能得到不同选题', () => {
@@ -1665,6 +1675,114 @@ test('普通整章 / 单点诊断不受影响：不带 mode 的会话仍回溯�
   const sum = E.summarize(RGQ, s);
   assert.strictEqual(sum.mode, 'target');
   sum.roots.forEach((r) => assert.deepStrictEqual(r.outOfScopePrereqs, []));
+});
+
+/* ------------------------------------------------------------ advanced 只做拓展练习 */
+console.log('advanced 不参与诊断');
+
+test('诊断池排除 advanced：整场会话（含全对/全错/胡乱）从不出现 advanced', () => {
+  const seeds = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+  for (const seed of seeds) {
+    for (const verdict of ['correct', 'wrong', 'skip']) {
+      let s = E.createSession(G2, ['T'], { seed: seed, confirm: 2 });
+      for (let i = 0; i < 22; i++) {
+        const it = E.nextItem(G2, s);
+        if (!it) break;
+        assert.notStrictEqual(it.question.difficulty, 'advanced', '第 ' + i + ' 题不该是 advanced');
+        s = E.applyAnswer(G2, s, it.topicId, verdict);
+      }
+      for (const a of s.answers) {
+        const q = E.questionById(G2, a.qid);
+        assert.notStrictEqual(q.difficulty, 'advanced');
+      }
+    }
+  }
+});
+
+test('诊断池为空（全是 advanced）的知识点直接停掉，而不是退回去出 advanced', () => {
+  const t = [mk('M', { diagnostic_question: undefined })];
+  const Gonly = E.buildGraph(t, [], [mq('M', 1, 'a'), mq('M', 2, 'a')]);
+  const s0 = E.createSession(Gonly, ['M'], { confirm: 1 });
+  assert.strictEqual(E.nextItem(Gonly, s0), null, '没有诊断可用题 → 不出题');
+  assert.strictEqual(E.summarize(Gonly, s0).asked, 0);
+});
+
+test('extendedQuestions 返回该点的全部 advanced 题，且与诊断池互斥', () => {
+  const ext = E.extendedQuestions(G2, 'T');
+  assert.strictEqual(ext.length, 1);
+  assert.ok(ext.every((q) => q.difficulty === 'advanced'));
+  const pool = E.diagnosticPool(G2, 'T');
+  assert.ok(pool.every((q) => q.difficulty !== 'advanced'));
+  assert.strictEqual(ext.length + pool.length, G2.bank.T.length, '两类合起来是整库');
+});
+
+test('needConfirm 以诊断可用题数为上限：3 道 non-advanced → confirm 3 正好，4/5 被压到 3', () => {
+  assert.strictEqual(E.needConfirm(G2, { confirm: 3 }, 'T'), 3);
+  assert.strictEqual(E.needConfirm(G2, { confirm: 4 }, 'T'), 3);
+  assert.strictEqual(E.needConfirm(G2, { confirm: 5 }, 'T'), 3);
+  // 连答 3 道 non-advanced 就掌握；不会再出第 4 道（那本来就是 advanced）
+  let s = E.createSession(G2, ['T'], { confirm: 3, seed: 'x' });
+  for (let i = 0; i < 3; i++) {
+    const it = E.nextItem(G2, s);
+    assert.ok(it && it.question.difficulty !== 'advanced');
+    s = E.applyAnswer(G2, s, 'T', 'correct');
+  }
+  assert.strictEqual(E.statusOf(s, 'T'), 'mastered');
+  assert.strictEqual(E.nextQuestion(G2, s), null);
+});
+
+test('真实题库回归：诊断路径从不出现 advanced', () => {
+  const dataDir = path.join(__dirname, '..', 'data');
+  const topicRows = JSON.parse(fs.readFileSync(path.join(dataDir, 'topics.json'), 'utf8'))
+    .filter((t) => !t.external && String(t.id).startsWith('cnm_'));
+  const depRows = JSON.parse(fs.readFileSync(path.join(dataDir, 'dependencies.json'), 'utf8'));
+  const qRows = JSON.parse(fs.readFileSync(path.join(dataDir, 'questions.json'), 'utf8'));
+  const G = E.buildGraph(topicRows, depRows, qRows);
+  const targets = ['cnm_p123', 'cnm_116', 'cnm_118'];
+  let s = E.createSession(G, targets, { seed: 3, confirm: 3 });
+  for (let i = 0; i < 40; i++) {
+    const it = E.nextItem(G, s);
+    if (!it) break;
+    assert.notStrictEqual(it.question.difficulty, 'advanced', '第 ' + i + ' 题不该是 advanced：' + it.question.id);
+    s = E.applyAnswer(G, s, it.topicId, i % 3 === 0 ? 'wrong' : 'correct');
+  }
+  // 真实题库里确实存在 advanced 题，且都能被 extendedQuestions 取到
+  const withAdv = topicRows.filter((t) => E.extendedQuestions(G, t.id).length > 0);
+  assert.ok(withAdv.length > 0, '真实题库应有可做拓展练习的点');
+});
+
+test('诊断题用尽后：已答对过至少一题再答错 → 不稳（不误判为薄弱根因），且标记未复测', () => {
+  // G2 每点 3 道诊断题 + 1 道 advanced。答对两题后再答错，此时已无诊断题可做确认题。
+  // 旧规则会直接判 weak 并回溯先修（把本来会的学生误判成薄弱根因）。
+  let s = E.createSession(G2, ['T'], { seed: 14, confirm: 3 });
+  const verdicts = { T: ['correct', 'correct', 'wrong'] };
+  for (let i = 0; i < 3; i++) {
+    const it = E.nextItem(G2, s);
+    assert.ok(it, '第 ' + (i + 1) + ' 题存在');
+    s = E.applyAnswer(G2, s, it.topicId, verdicts.T[i]);
+  }
+  assert.strictEqual(E.statusOf(s, 'T'), 'shaky');
+  assert.strictEqual(E.isUnconfirmed(s, 'T'), true, '未复测应被标记');
+  const sum = E.summarize(G2, s);
+  assert.deepStrictEqual(sum.shaky, ['T']);
+  assert.deepStrictEqual(sum.weak, []);
+  assert.deepStrictEqual(sum.roots, []);
+  // 不回溯先修：P1/P2/R 不应出现在结果里作为薄弱
+  assert.ok(!sum.weak.includes('P1') && !sum.weak.includes('P2'));
+});
+
+test('诊断题用尽后：一题都没答对就错 → 仍按薄弱（不误伤真正不会的学生）', () => {
+  // 只答错一次且没有正确记录：没有确认题可出，按薄弱处理（与单题知识点一致）。
+  const t = [mk('M', { diagnostic_question: undefined })];
+  const qs = [mq('M', 1, 'b'), mq('M', 2, 's'), mq('M', 3, 'a')];
+  const G = E.buildGraph(t, [], qs);
+  assert.strictEqual(E.diagnosticCount(G, 'M'), 2);
+  let s = E.createSession(G, ['M'], { seed: 1, confirm: 2 });
+  s = E.applyAnswer(G, s, 'M', 'wrong');   // 错一次，还有确认题
+  const it = E.nextItem(G, s);
+  assert.ok(it, '还有一道确认题');
+  s = E.applyAnswer(G, s, 'M', 'wrong');   // 再错 → weak（2 次错）
+  assert.strictEqual(E.statusOf(s, 'M'), 'weak');
 });
 
 console.log('\n' + passed + ' passed, ' + failed + ' failed');

@@ -276,6 +276,8 @@ function main() {
         precision_weak: nFlagged ? (nFlagged - nFP) / nFlagged : null,
         avg_questions_per_target: totalQuestions / (sessions * 2.5),
         root_hit_rate: rootTotal ? rootHits / rootTotal : null,
+        root_total: rootTotal,
+        root_hits: rootHits,
         untested_topic_share: ids.length ? blind.length / ids.length : null,
         advanced_share: totalQuestions ? (served.advanced || 0) / totalQuestions : null,
         served_difficulties: served,

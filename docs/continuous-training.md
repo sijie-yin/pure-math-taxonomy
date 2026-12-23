@@ -288,3 +288,54 @@ A 把它变成正向资产，且不改动诊断语义；B 用模拟就能看到�
 
 「每知识点 3 题就够用」这件事本身可复核：模拟里 confirm=3 是 root_hit 的拐点（0.95），
 confirm=5 跌到 0.29。所以真正该优化的是"给适合的人做适合的题"，不是"加更多题"。
+
+## 8. 方案 A 已落地：advanced 改为「拓展练习」（不进诊断）
+
+### 引擎（diagnose/engine.js）
+
+- `diagnosticPool(graph, id)`：只返回 rank < 2（basic / standard）的题；**诊断永不选 advanced**。
+  旧实现只在「掌握确认」阶段避开 advanced，若某点的非 advanced 题都出过了，第 4 题仍可能是 advanced
+  ——这违反了「确认题应同级或更容易」的设计。
+- `extendedQuestions(graph, id)`：返回该点全部 advanced 题，供结果页拓展练习。
+- `diagnosticCount(graph, id)`：诊断可用题数；`needConfirm` 与 `isTestable` 都以它为准
+  （不再看题库总长度，避免「只剩 advanced 的题点被选中后 nextItem 返回 null 导致会话提前结束」）。
+- **诊断题用尽时的判定**：某点诊断题用完、学生已答过至少 1 题正确、再答错（没有确认题可出）→ 判 `shaky`（「不稳」，不向先修回溯），不再误判为薄弱根因。
+  - 这修掉了「错一题就回溯先修、把本来会这个点的学生标成薄弱」的假阳性。
+  - 同时 `isUnconfirmed` 会把它标为未复测（`status.unconfirmed = true`）。
+- 只答错一次、且没有任何正确记录（单题知识点）→ 仍按 weak（与既有规则一致）。
+
+### 界面（diagnose/app.js）
+
+- 结果页新增可折叠卡片 **「学有余力？拓展练习（N 个知识点，M 道提高题）」**（`#extended`）：
+  列出已掌握知识点上的 advanced 题，含题干、选项、配图、参考答案折叠块；
+  说明文字明确写着「不参与诊断，答对答错都不影响掌握判定」。
+- 修复一个既有 bug：`childBar()` 在 demo 模式返回 null，`page.append(null)` 会渲染出字面量 "null"（演示页曾出现）。
+
+### 质量门禁（scripts/train/gate.py）
+
+- 改为**多种子取均值**（默认 seeds `7,21,99`）：单种子 200 trials 的 `root_hit` 分母只有约 20 个根因，
+  种子间波动可达 ±0.15（最低 0.647，最高 1.000），用它判回归会误报或漏报。
+- 基线 `data/train_baseline.json` 改为多种子均值 + 逐种子明细。
+
+### 实测结果（200 trials × 3 seeds 均值）
+
+| 指标 | 旧行为（advanced 仍可能进诊断） | 新行为 |
+|---|---|---|
+| root_hit_rate | 0.866 | **0.947** |
+| recall_weak | 0.784 | 0.746 |
+| precision_weak | 0.494 | 0.481 |
+| avg_questions | 7.34 | 7.45 |
+| advanced_share | 0.25% | **0** |
+
+召回略降是因为「已答对、只错一次」被正确地从「薄弱根因」里拿掉了（不再错误归因），根因准确率上升；
+整体仍是大幅改善。`advanced_share` 现在恒为 0，全部 355 道 advanced 题改为拓展练习。
+
+### 验证
+
+- `node tests/test_engine.js`：**100 passed, 0 failed**（新增 advanced 诊断隔离、诊断题用尽 → shaky、needConfirm 上限等用例）
+- `python scripts/train/gate.py`：四道门禁全部 PASS
+- 无头 Chrome（CDP）端到端：
+  - 真实诊断会话 16 题，全程无 advanced 标签，到结果页；演示结果页出现 #extended 卡片（54 个知识点/54 道拓展题）、有「查看参考答案」、写明不参与诊断
+  - 选择 confirm=5 时会显示「实际按连续答对 N 题判掌握」的提示，题目卡显示 `本知识点第 1 / N 题`
+  - 无 console error、无 4xx 资源
+- 复现命令：`CHROME=... node scripts/verify_extended_ui.js` 与 `CHROME=... node scripts/verify_confirm5_ui.js`

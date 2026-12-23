@@ -129,9 +129,14 @@
     return { nodes: topoSort(graph, set), set: set };
   }
 
+  /**
+   * 可测 = 有至少一道**诊断可用**的题（non-advanced）。
+   * 以前看题库总长度；advanced 不再参与诊断后，若某点只剩 advanced，
+   * 它仍会被 nextQuestion 选中、却在 nextItem 拿到 null，导致会话提前结束。
+   */
   function isTestable(graph, id) {
     const t = graph.byId[id];
-    return !!(t && !t.external && graph.bank[id] && graph.bank[id].length);
+    return !!(t && !t.external && diagnosticPool(graph, id).length);
   }
 
   function questionById(graph, qid) {
@@ -162,9 +167,9 @@
     return v >= 1 && v <= 10 ? v : DEFAULT_CONFIRM;
   }
 
-  /** 该知识点判「掌握」所需的连续答对题数：取 confirm 与题库题数的较小值（至少 1）。 */
+  /** 该知识点判「掌握」所需的连续答对题数：取 confirm 与**诊断可用题数**（non-advanced）的较小值（至少 1）。 */
   function needConfirm(graph, session, id) {
-    const bankLen = (graph.bank[id] || []).length;
+    const bankLen = diagnosticPool(graph, id).length;
     const conf = session && session.confirm != null ? session.confirm : DEFAULT_CONFIRM;
     return Math.max(1, Math.min(conf, bankLen || 1));
   }
@@ -247,15 +252,42 @@
   const rankOf = function (q) { return DIFF_RANK[q.difficulty] == null ? 1 : DIFF_RANK[q.difficulty]; };
 
   /**
+   * 诊断只考 basic / standard：advanced 是「拓展练习」，不进诊断的两个原因——
+   *  1) 诊断判的是「是否达标」，拔高题答错不等于没掌握；
+   *  2) 旧实现只在「掌握确认」阶段避开 advanced，若某点题库全是 advanced（或只剩 advanced），
+   *     它仍可能被选中，语义不可控。
+   * 所以这里统一返回非 advanced 的题；当 non-advanced 被出完时返回空数组（该点停止出题），
+   * 而不是退回去出 advanced。
+   */
+  function diagnosticPool(graph, id) {
+    const all = graph.bank[id] || [];
+    return all.filter(function (q) { return rankOf(q) < 2; });
+  }
+
+  /** 某知识点的拓展练习（advanced）题列表，供结果页「学有余力？」推荐。 */
+  function extendedQuestions(graph, id) {
+    const all = graph.bank[id] || [];
+    return all.filter(function (q) { return rankOf(q) >= 2; });
+  }
+
+  /** 某知识点的诊断可用题数（non-advanced）。needConfirm 的上限也以它为准。 */
+  function diagnosticCount(graph, id) {
+    return diagnosticPool(graph, id).length;
+  }
+
+  /**
    * 给知识点 id 选第 attempt 题。
    *  - 已在本次会话里出过的题不再出；
-   *  - 掌握确认（尚未错过）：优先没出过（session.avoid 之外）的题，并尽量避开 advanced；
+   *  - 只从 non-advanced（basic/standard）里选：advanced 是拓展练习，不进诊断；
+   *  - 掌握确认（尚未错过）：优先没出过（session.avoid 之外）的题；
    *  - 错过之后的确认题：同级或更容易——优先 basic，其次与第一题同难度，再其次其它更容易的，最后才是更难的（取最容易的）；
    *    难度优先于“没出过”，同档里仍优先没出过的；
    *  - 档内用 seed 决定的伪随机数选一道。
    */
   function pickQuestion(graph, session, id, attempt) {
-    const all = graph.bank[id] || [];
+    // 诊断绝不选 advanced：见 diagnosticPool 的说明。
+    const all = diagnosticPool(graph, id);
+    if (!all.length) return null;
     const tried = (session.attempts[id] || []).map(function (a) { return a.qid; });
     const pool = all.filter(function (q) { return tried.indexOf(q.id) < 0; });
     if (!pool.length) return null;
@@ -269,8 +301,6 @@
     let cand;
     if (attempt <= 1 || !hadFail) {
       cand = freshFirst(pool);
-      const nonAdv = cand.filter(function (q) { return rankOf(q) < 2; });
-      if (nonAdv.length) cand = nonAdv;
     } else {
       const first = all.find(function (q) { return q.id === tried[0]; });
       const r0 = first ? rankOf(first) : 1;
@@ -327,13 +357,31 @@
     } else if (fails === 1 && pickQuestion(graph, s, id, attempts.length + 1)) {
       // 第一次没过：等确认题再下结论
     } else {
-      s.status[id] = { s: 'weak', src: 'direct' };
-      const scope = s.scope ? new Set(s.scope) : null;
-      const push = graph.prereqs[id]
-        .map(function (p) { return p.id; })
-        .filter(function (p) { return isTestable(graph, p) && !s.status[p] && (!scope || scope.has(p)); });
-      const pushed = new Set(push);
-      s.stack = push.concat(s.stack.filter(function (x) { return !pushed.has(x); }));
+      // 这里分两种「没有确认题可出」：
+      //   a) 题库诊断可用题用尽（本题组非 advanced 题都出过一遍）——无法复测；
+      //   b) 其它（单题知识点、题量上限等）。
+      // 两种都按薄弱处理（与「题量上限未复测」一致），但把 a) 如实标成未复测，
+      // 否则页面会把「没来得及复测」说成「已确认薄弱」，夸大根因。
+      const exhausted = fails === 1 && !pickQuestion(graph, s, id, attempts.length + 1) &&
+        !(session.answers.length >= session.limit);
+      if (exhausted && corrects >= 1) {
+        // 诊断题在这个点被用完了（非 advanced 题都出过），但学生已经答对过至少一题：
+        // 没有确认题可出时，不能把「只错一次、其余答对」直接说成已确认薄弱——
+        // 这会把本来会这个点的学生误判成薄弱根因。按「不稳」（shaky）处理，不向先修回溯。
+        s.status[id] = { s: 'shaky', src: 'direct', unconfirmed: true };
+      } else {
+        s.status[id] = { s: 'weak', src: 'direct' };
+        if (exhausted) s.status[id].unconfirmed = true;
+      }
+      // 只有判为薄弱（而不是「不稳」）才向先修回溯
+      if (s.status[id].s === 'weak') {
+        const scope = s.scope ? new Set(s.scope) : null;
+        const push = graph.prereqs[id]
+          .map(function (p) { return p.id; })
+          .filter(function (p) { return isTestable(graph, p) && !s.status[p] && (!scope || scope.has(p)); });
+        const pushed = new Set(push);
+        s.stack = push.concat(s.stack.filter(function (x) { return !pushed.has(x); }));
+      }
     }
     return s;
   }
@@ -369,9 +417,10 @@
     return isUnconfirmed(session, id) ? 'weak' : 'unknown';
   }
 
-  /** 答过错、但没来得及出确认题（题量用完）的点。 */
+  /** 答过错、但没来得及出确认题（题量用完，或该点诊断可用题已用尽）的点。 */
   function isUnconfirmed(session, id) {
     const a = session.attempts[id];
+    if (session.status[id] && session.status[id].unconfirmed) return true;
     if (session.status[id] || !a || !a.length) return false;
     return a.some(function (x) { return x.result !== 'correct'; });
   }
@@ -1013,6 +1062,9 @@
     buildGraph: buildGraph,
     questionById: questionById,
     pickQuestion: pickQuestion,
+    diagnosticPool: diagnosticPool,
+    extendedQuestions: extendedQuestions,
+    diagnosticCount: diagnosticCount,
     nextItem: nextItem,
     isUnconfirmed: isUnconfirmed,
     mulberry32: mulberry32,
