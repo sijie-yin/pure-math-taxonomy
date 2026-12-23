@@ -12,6 +12,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fig_draw as D
+import chart_svg as CK
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 QUESTIONS = os.path.join(ROOT, "data", "questions.json")
@@ -1286,7 +1287,56 @@ def build():
     # 顶角 40° 的等腰三角形，单独画，不用 36° 那张
     CATALOG[:] = [c for c in CATALOG if c["id"] != "cnm_137_q1"]
     add(P, "cnm_137_q1", figure=fig_iso_apex(40))
+    build_stats()
     return CATALOG
+
+
+def build_stats():
+    """统计图表：直方图、箱线图、纵轴截断的柱形图、扇形图。
+
+    题干本身就给出了全部数值，所以图与题必然一致——不引入题干没有的信息。
+    """
+    C = "统计图表"
+    # cnm_301 频数分布直方图的读图：四组 4/12/20/14（共 50）
+    add(C, "cnm_301_q1", figure=CK.histogram(
+        ["60~70", "70~80", "80~90", "90~100"], [4, 12, 20, 14], ylabel="人数"))
+    # cnm_301 五组 2/6/14/12/6（共 40）
+    for qid in ("cnm_301_q2", "cnm_301_q3"):
+        add(C, qid, figure=CK.histogram(
+            ["50~60", "60~70", "70~80", "80~90", "90~100"], [2, 6, 14, 12, 6], ylabel="人数"))
+    # cnm_301 五组 3/5/17/10/5（共 40），区间用 [a,b) 记法
+    add(C, "cnm_301_q4", figure=CK.histogram(
+        ["[0,10)", "[10,20)", "[20,30)", "[30,40)", "[40,50)"], [3, 5, 17, 10, 5], ylabel="频数"))
+    # cnm_107 四个小长方形高 4、9、12、5（题面未给组界，横轴用组别数字）
+    add(C, "cnm_107_q2", figure=CK.histogram(["第1组", "第2组", "第3组", "第4组"], [4, 9, 12, 5], ylabel="人数"))
+    add(C, "cnm_107_q4", figure=CK.histogram(["第1组", "第2组", "第3组", "第4组"], [2, 5, 9, 4], ylabel="人数"))
+    # cnm_296 纵轴截断的柱形图：80 与 100，纵轴从 70 起
+    add(C, "cnm_296_q3", figure=CK.bar_truncated([80, 100], ["第一根", "第二根"], 70))
+    # cnm_296 200 与 250，纵轴从 150 起
+    add(C, "cnm_296_q4", figure=CK.bar_truncated([200, 250], ["前者", "后者"], 150))
+    # cnm_305 箱线图：min 40、Q1 55、中位 60、Q3 70、max 90
+    add(C, "cnm_305_q1", figure=CK.boxplot(40, 55, 60, 70, 90))
+    # cnm_305 箱线图：min 12、Q1 20、中位 25、Q3 31、max 45
+    add(C, "cnm_305_q2", figure=CK.boxplot(12, 20, 25, 31, 45))
+    # cnm_105 扇形图：步行 24%，其余题目未给具体占比，按题干只画已知部分
+    add(C, "cnm_105_q3", figure=CK.sector_chart([("步行", 24), ("其余", 76)]))
+    # cnm_313 按圆心角画扇形：90°、150°、120°
+    add(C, "cnm_313_q3", figure=CK.pie_by_angles([90, 150, 120], ["A", "B", "C"]))
+    # cnm_305 两组箱线图对比：甲 Q1=60,Q3=80；乙 Q1=65,Q3=75（中位数未给，不画其实线）
+    add(C, "cnm_305_q3", figure=CK.boxplot_pair(
+        "甲组", 60, 80, "乙组", 65, 75))
+    # cnm_305 箱线图：Q1=35、Q3=60（min/max 未给，只画箱体与 Q1/Q3）
+    add(C, "cnm_305_q4", figure=CK.boxplot_iqr_only(35, 60))
+    # cnm_295 扇形图：某项占 25%（其余未给占比，只画已知部分）
+    add(C, "cnm_295_q1", figure=CK.sector_chart([("该项", 25), ("其余", 75)]))
+    # cnm_295 扇形图：某项占 40%
+    add(C, "cnm_295_q2", figure=CK.sector_chart([("该项", 40), ("其余", 60)]))
+    # cnm_295 三部分圆心角之比 1:2:3 → 60°/120°/180°
+    add(C, "cnm_295_q4", figure=CK.pie_by_angles([60, 120, 180], ["①", "②", "③"]))
+    # cnm_h132 三类百分比 20、30、50
+    add(C, "cnm_h132_q3", figure=CK.sector_chart([("一类", 20), ("二类", 30), ("三类", 50)]))
+    # cnm_296 截断纵轴的误导：49 与 51，纵轴从 48 起
+    add(C, "cnm_296_q1", figure=CK.bar_truncated([49, 51], ["第一根", "第二根"], 48))
 
 
 def fig_iso_apex(deg):
