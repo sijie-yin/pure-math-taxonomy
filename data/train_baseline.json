@@ -1,0 +1,15 @@
+{
+ "metrics": {
+  "topics": 2321,
+  "sessions": 200,
+  "avg_questions": 7.125,
+  "recall_weak": 0.7142857142857143,
+  "precision_weak": 0.5405405405405406,
+  "avg_questions_per_target": 2.85,
+  "root_hit_rate": 0.95,
+  "untested_topic_share": 0.8832399827660491,
+  "orphan_rate": 0.004308487720809996
+ },
+ "trials": 200,
+ "seed": 7
+}
