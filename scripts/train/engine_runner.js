@@ -137,6 +137,18 @@ function main() {
     const depList = deps.filter((d) => keep.has(d.topicId) && keep.has(d.prerequisiteId));
 
     const graph = E.buildGraph(list, depList, questions);
+    // --addAdvanced N：给每个知识点合成 N 道 advanced 题，用来评估"补难题"值不值得做。
+    // 合成的题只影响 pickQuestion 的难度分层选择，不代表真实题目质量。
+    if (cfg.addAdvanced) {
+      for (const t of list) {
+        const bank = graph.bank[t.id];
+        if (!bank || !bank.length) continue;
+        for (let i = 0; i < cfg.addAdvanced; i++) {
+          bank.push({ id: t.id + '_synth_adv_' + i, topicId: t.id,
+                      difficulty: 'advanced', type: 'numeric', prompt: 'x?', answer: '1' });
+        }
+      }
+    }
     const order = topoOrder(graph);
     const ids = order.filter((id) => keep.has(id));
     if (!ids.length) { console.log(JSON.stringify({ error: 'no topics matched filter' })); return; }
@@ -149,6 +161,8 @@ function main() {
     const stat = new Map(ids.map((id) => [id, { n: 0, fail: 0, flagged: 0, miss: 0 }]));
     let totalQuestions = 0, sessions = 0;
     let rootHits = 0, rootTotal = 0;
+    // 实际被出到的题目难度分布：用来判断"补某类题"是否真会被引擎选中
+    const served = {};
 
     for (let trial = 0; trial < trials; trial++) {
       // 每轮抽一个学生，然后随机挑 1~4 个目标知识点做诊断
@@ -194,6 +208,7 @@ function main() {
         asked.set(id, (asked.get(id) || 0) + 1);
         everAsked.add(id);
         const q = item.question || {};
+        served[q.difficulty] = (served[q.difficulty] || 0) + 1;
         const b = B[q.difficulty] === undefined ? B.standard : B[q.difficulty];
         const t = theta.has(id) ? theta.get(id) : 0;
         const pCorrect = sigmoid(slope * (t - b));
@@ -262,6 +277,8 @@ function main() {
         avg_questions_per_target: totalQuestions / (sessions * 2.5),
         root_hit_rate: rootTotal ? rootHits / rootTotal : null,
         untested_topic_share: ids.length ? blind.length / ids.length : null,
+        advanced_share: totalQuestions ? (served.advanced || 0) / totalQuestions : null,
+        served_difficulties: served,
         orphan_rate: ids.length
           ? ids.filter((id) => !(graph.prereqs[id] || []).length).length / ids.length
           : null,
