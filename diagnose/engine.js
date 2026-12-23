@@ -146,7 +146,9 @@
   const DEFAULT_LIMIT = 16;
   const SCREEN_LIMIT = 40;
   const DEFAULT_CONFIRM = 3;
-  const CONFIRM_CHOICES = [2, 3, 5];
+  // 4 必须在选项里：题库绝大多数只有 4 题，needConfirm 会把 5 静默 clamp 成 4。
+  // 没有 4 这个选项时，用户选 5 实际得到的是 4，界面却仍显示「连续答对 5 题」。
+  const CONFIRM_CHOICES = [2, 3, 4, 5];
 
   /** 界面可选值：只接受 2 / 3 / 5，其它回退默认。 */
   function clampConfirm(n) {
@@ -165,6 +167,26 @@
     const bankLen = (graph.bank[id] || []).length;
     const conf = session && session.confirm != null ? session.confirm : DEFAULT_CONFIRM;
     return Math.max(1, Math.min(conf, bankLen || 1));
+  }
+
+  /**
+   * 一批目标知识点上「实际生效」的确认题数，用于把 clampConfirm 的结果如实显示给用户。
+   * 返回 { requested, effective, cappedCount, total }：
+   *   cappedCount —— 有多少个知识点的题库不足 requested，被降到自己的题数上限。
+   * 选 5 却在一堆只有 4 题的点上只要求连对 4，这个差异必须可见，否则设置项形同虚设。
+   */
+  function effectiveConfirm(graph, ids, confirm) {
+    const req = normalizeConfirm(confirm == null ? DEFAULT_CONFIRM : confirm);
+    let capped = 0, minEff = Infinity;
+    const list = Array.from(ids || []);
+    for (const id of list) {
+      const n = needConfirm(graph, { confirm: req }, id);
+      if (n < req) capped++;
+      if (n < minEff) minEff = n;
+    }
+    if (!list.length) minEff = req;
+    return { requested: req, effective: minEff === Infinity ? req : minEff,
+             cappedCount: capped, total: list.length };
   }
 
   function createSession(graph, targets, opts) {
@@ -984,6 +1006,7 @@
     clampConfirm: clampConfirm,
     normalizeConfirm: normalizeConfirm,
     needConfirm: needConfirm,
+    effectiveConfirm: effectiveConfirm,
     gradeTargets: gradeTargets,
     subjectOf: subjectOf,
     chapterSummary: chapterSummary,

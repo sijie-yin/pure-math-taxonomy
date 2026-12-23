@@ -31,6 +31,7 @@
   let D = null;            // 数据：{topics, deps, stdById, graph, tree}
   let session = null;      // 引擎会话
   let sessionMeta = null;  // {label, chapterKey?}
+  let confirmNotice = null; // 确认题数被题库上限压低时的提示文案
   let demo = null;         // 演示模式：{oracle}
   let ui = { key: null, phase: 'ask', answer: '', verdict: null };
   let subject = 'math';
@@ -319,6 +320,15 @@
       mode: mode, limit: limit || (screen ? st.screenLimit : st.limit), confirm: st.confirm, seed: newSeed(), avoid: seenList()
     });
     sessionMeta = { label: label };
+    // 题库多数只有 4 题：选 5 时 needConfirm 会静默降到 4，得让用户看见实际要求。
+    confirmNotice = null;
+    try {
+      const ec = E.effectiveConfirm(D.graph, targets, st.confirm);
+      if (ec.cappedCount > 0) {
+        confirmNotice = '本次所选范围内有 ' + ec.cappedCount + '/' + ec.total +
+          ' 个知识点题库不足 ' + ec.requested + ' 题，实际按连续答对 ' + ec.effective + ' 题判掌握。';
+      }
+    } catch (e) { /* 提示取不到不影响诊断 */ }
     resetUi();
     save();
     render();
@@ -457,7 +467,7 @@
       h('p', { class: 'muted small', text: '列表按年级、册、章折叠。想直接开始，用上面的搜索更快。' }),
       listBox);
     browser.addEventListener('toggle', function () { chapterOpen = browser.open; });
-    const confirmHelp = '同一知识点连续答对 ' + st.confirm + ' 题（可在下方改成 2 / 3 / 5；题库更少时以题库为准）才算掌握；答错会再出一道同级或更容易的题——确认题也错才算薄弱并回溯先修，确认题答对则标为「不稳」。';
+    const confirmHelp = '同一知识点连续答对 ' + st.confirm + ' 题（可在下方改成 ' + E.CONFIRM_CHOICES.join(' / ') + '；题库更少时以题库为准）才算掌握；答错会再出一道同级或更容易的题——确认题也错才算薄弱并回溯先修，确认题答对则标为「不稳」。';
     page.append(h('div', { class: 'card' },
       h('h1', { text: '选择诊断目标' }),
       h('p', { class: 'muted' }, subject === 'physics'
@@ -691,6 +701,10 @@
         h('span', { class: 'tag', text: '本知识点第 ' + item.attempt + ' / ' + E.needConfirm(D.graph, session, id) + ' 题' })),
       h('div', { class: 'reason', text: reasonFor(item) }),
       h('div', { class: 'q-text', id: 'q-text', text: q.prompt }));
+    if (confirmNotice && item.attempt === 1) {
+      card.insertBefore(h('p', { class: 'muted small', style: 'margin:6px 0', text: confirmNotice }),
+        card.querySelector('.reason'));
+    }
     const stemFig = figureEl(q.figure);
     if (stemFig) {
       const qt = card.querySelector('#q-text');
