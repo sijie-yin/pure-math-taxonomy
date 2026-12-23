@@ -324,12 +324,33 @@ test('confirm=3 但题库只有 2 题：答对 2 题即掌握', () => {
   assert.strictEqual(E.statusOf(s2, 'M'), 'mastered');
 });
 
-test('confirm 非法值回退到默认 3；可选 2/3/5', () => {
+test('confirm 非法值回退到默认 3；可选 2/3/4/5', () => {
   assert.strictEqual(E.clampConfirm(2), 2);
   assert.strictEqual(E.clampConfirm(5), 5);
-  assert.strictEqual(E.clampConfirm(4), 3);
+  // 4 必须可选：题库多数只有 4 题，needConfirm 会把 5 静默降成 4。
+  // 以前这里断言 clampConfirm(4) === 3，等于把"选 5 实际只给 4"藏了起来。
+  assert.strictEqual(E.clampConfirm(4), 4);
   assert.strictEqual(E.clampConfirm('x'), 3);
   assert.strictEqual(E.createSession(G2, ['T'], { confirm: 5 }).confirm, 5);
+});
+
+test('effectiveConfirm：题库不足时如实报告被压低的题数', () => {
+  // G2 每个点 4 题，选 5 时：4 题 < 5，实际按 4 判
+  const ec5 = E.effectiveConfirm(G2, ['T', 'P1'], 5);
+  assert.strictEqual(ec5.requested, 5);
+  assert.strictEqual(ec5.effective, 4);
+  assert.strictEqual(ec5.cappedCount, 2);
+  assert.strictEqual(ec5.total, 2);
+  // 选 4 不存在压低问题
+  const ec4 = E.effectiveConfirm(G2, ['T', 'P1'], 4);
+  assert.strictEqual(ec4.requested, 4);
+  assert.strictEqual(ec4.effective, 4);
+  assert.strictEqual(ec4.cappedCount, 0);
+  // 选 3 也不压低
+  const ec3 = E.effectiveConfirm(G2, ['T'], 3);
+  assert.strictEqual(ec3.cappedCount, 0);
+  // 选 2 不压低
+  assert.strictEqual(E.effectiveConfirm(G2, ['T'], 2).cappedCount, 0);
 });
 
 test('第一题错 → 再出第二题（同一知识点），此时还没有结论、不回溯', () => {
